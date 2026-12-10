@@ -1,0 +1,8 @@
+{
+  "accuracy": 0.9805555555555555,
+  "precision_macro": 0.9806033306033306,
+  "recall_macro": 0.9803925353925355,
+  "f1_macro": 0.980266273980169,
+  "train_samples": 1437,
+  "test_samples": 360
+}

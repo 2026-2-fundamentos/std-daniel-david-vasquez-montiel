@@ -1,3 +1,8 @@
+from collections import Counter
+
+from ._data import read_rows
+
+
 def pregunta_04():
     """
     Cuente cuántos registros hay en cada mes, usando la fecha de la tercera
@@ -9,4 +14,5 @@ def pregunta_04():
         [("01", 3), ("02", 4), ("03", 2), ...]
     """
 
-    raise NotImplementedError
+    counts = Counter(row["date"].split("-")[1] for row in read_rows())
+    return sorted(counts.items())

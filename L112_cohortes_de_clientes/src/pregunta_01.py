@@ -1,4 +1,11 @@
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pandas as pd
+import seaborn as sns
 
 
 def build_cohort_analysis() -> pd.DataFrame:
@@ -44,4 +51,63 @@ def build_cohort_analysis() -> pd.DataFrame:
         ...
     """
 
-    raise NotImplementedError
+    activity_dir = Path(__file__).resolve().parents[1]
+    input_file = activity_dir / "data" / "sales.csv.gz"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(input_file, parse_dates=["OrderDate"])
+    df["order_period"] = df["OrderDate"].dt.to_period("M")
+    df["cohort_period"] = df.groupby("CustomerID")["order_period"].transform("min")
+    df["cohort_month"] = df["cohort_period"].astype(str)
+    df["period_index"] = (df["order_period"] - df["cohort_period"]).apply(lambda p: p.n)
+
+    cohort_df = (
+        df.groupby(["cohort_month", "period_index"], as_index=False)["CustomerID"]
+        .nunique()
+        .rename(columns={"CustomerID": "active_customers"})
+        .sort_values(["cohort_month", "period_index"])
+        .reset_index(drop=True)
+    )
+
+    cohort_sizes = cohort_df.loc[cohort_df["period_index"] == 0, ["cohort_month", "active_customers"]].rename(
+        columns={"active_customers": "cohort_size"}
+    )
+    cohort_df = cohort_df.merge(cohort_sizes, on="cohort_month", how="left")
+    cohort_df["retention_rate"] = cohort_df["active_customers"] / cohort_df["cohort_size"]
+    cohort_df = cohort_df[
+        [
+            "cohort_month",
+            "period_index",
+            "active_customers",
+            "cohort_size",
+            "retention_rate",
+        ]
+    ]
+
+    cohort_df.to_csv(submission_dir / "cohort_retention.csv", index=False)
+
+    pivot = cohort_df.pivot(
+        index="cohort_month",
+        columns="period_index",
+        values="retention_rate",
+    ) * 100.0
+    annot = pivot.map(lambda val: f"{val:.1f}%" if pd.notna(val) else "")
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns.heatmap(
+        pivot,
+        annot=annot,
+        fmt="",
+        cmap="Blues",
+        cbar_kws={"label": "Retención (%)"},
+        ax=ax,
+    )
+    ax.set_title("Retención de clientes por cohorte (%)")
+    ax.set_xlabel("Meses desde la primera compra (period_index)")
+    ax.set_ylabel("Cohorte (cohort_month)")
+    fig.tight_layout()
+    fig.savefig(submission_dir / "cohort_retention_heatmap.png", dpi=150)
+    plt.close(fig)
+
+    return cohort_df

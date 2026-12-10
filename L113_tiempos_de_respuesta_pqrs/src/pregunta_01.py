@@ -1,4 +1,18 @@
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
+
+
+DAY_ORDER = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+]
 
 
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -61,4 +75,86 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    activity_dir = Path(__file__).resolve().parents[1]
+    data_dir = activity_dir / "data"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
+
+    channel_files = {
+        "letter": data_dir / "historical_requests_letter.csv.gz",
+        "web": data_dir / "historical_requests_web.csv.gz",
+    }
+
+    frames = []
+    for channel, path in channel_files.items():
+        part = pd.read_csv(path).drop_duplicates().copy()
+        part["channel"] = channel
+        frames.append(part)
+
+    df = pd.concat(frames, ignore_index=True)
+    in_dates = pd.to_datetime(df["in_date"])
+    out_dates = pd.to_datetime(df["out_date"])
+    answered_mask = out_dates.notna()
+
+    business_days = np.full(len(df), np.nan)
+    business_days[answered_mask] = np.busday_count(
+        (in_dates[answered_mask] + pd.Timedelta(days=1)).values.astype("datetime64[D]"),
+        (out_dates[answered_mask] + pd.Timedelta(days=1)).values.astype("datetime64[D]"),
+    )
+
+    df["year"] = in_dates.dt.year
+    df["is_answered"] = answered_mask
+    df["is_pending"] = ~answered_mask
+    df["calendar_days"] = (out_dates - in_dates).dt.days
+    df["business_days"] = business_days
+    df["on_time"] = df["business_days"].le(15).fillna(False)
+
+    channel_summary = (
+        df.groupby("channel", as_index=False)
+        .agg(
+            requests=("channel", "size"),
+            answered=("is_answered", "sum"),
+            pending=("is_pending", "sum"),
+            median_business_days=("business_days", "median"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .sort_values("channel")
+        .reset_index(drop=True)
+    )
+    channel_summary[["requests", "answered", "pending"]] = channel_summary[
+        ["requests", "answered", "pending"]
+    ].astype(int)
+
+    yearly_summary = (
+        df.groupby(["year", "channel"], as_index=False)
+        .agg(
+            requests=("channel", "size"),
+            pending=("is_pending", "sum"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .sort_values(["year", "channel"])
+        .reset_index(drop=True)
+    )
+    yearly_summary[["year", "requests", "pending"]] = yearly_summary[
+        ["year", "requests", "pending"]
+    ].astype(int)
+
+    df["day_name"] = pd.Categorical(df["day_name"], categories=DAY_ORDER, ordered=True)
+    entry_day_summary = (
+        df.groupby("day_name", as_index=False, observed=False)
+        .agg(
+            requests=("day_name", "size"),
+            median_calendar_days=("calendar_days", "median"),
+            median_business_days=("business_days", "median"),
+        )
+        .sort_values("day_name")
+        .reset_index(drop=True)
+    )
+    entry_day_summary["day_name"] = entry_day_summary["day_name"].astype(str)
+    entry_day_summary["requests"] = entry_day_summary["requests"].astype(int)
+
+    channel_summary.to_csv(submission_dir / "channel_summary.csv", index=False)
+    yearly_summary.to_csv(submission_dir / "yearly_summary.csv", index=False)
+    entry_day_summary.to_csv(submission_dir / "entry_day_summary.csv", index=False)
+
+    return channel_summary, yearly_summary, entry_day_summary

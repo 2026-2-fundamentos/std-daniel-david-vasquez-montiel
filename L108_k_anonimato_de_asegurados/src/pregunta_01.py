@@ -1,3 +1,40 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+
+
+def _evaluate_scheme(df: pd.DataFrame, quasi_identifiers: list[str], k: int = 5):
+    class_sizes = df.groupby(quasi_identifiers, observed=True).transform("size")
+    equivalence_classes = int(df.groupby(quasi_identifiers, observed=True).ngroups)
+    k_before_suppression = int(class_sizes.min())
+
+    published_mask = class_sizes >= k
+    published_df = df.loc[published_mask].copy()
+    suppressed_records = int((~published_mask).sum())
+    published_records = int(published_mask.sum())
+
+    smoker_nunique = published_df.groupby(quasi_identifiers, observed=True)["smoker"].nunique()
+    published_classes = int(len(smoker_nunique))
+    non_diverse_groups = smoker_nunique[smoker_nunique < 2]
+    classes_without_smoker_diversity = int(len(non_diverse_groups))
+
+    group_sizes = published_df.groupby(quasi_identifiers, observed=True).size()
+    records_without_smoker_diversity = int(group_sizes.loc[non_diverse_groups.index].sum())
+
+    metrics = {
+        "quasi_identifiers": quasi_identifiers,
+        "equivalence_classes": equivalence_classes,
+        "k_before_suppression": k_before_suppression,
+        "suppressed_records": suppressed_records,
+        "published_records": published_records,
+        "published_classes": published_classes,
+        "classes_without_smoker_diversity": classes_without_smoker_diversity,
+        "records_without_smoker_diversity": records_without_smoker_diversity,
+    }
+    return metrics, published_df
+
+
 def pregunta_01():
     """
     Una aseguradora quiere publicar datos de sus afiliados para que un grupo
@@ -80,4 +117,69 @@ def pregunta_01():
         }
     """
 
-    raise NotImplementedError
+    activity_dir = Path(__file__).resolve().parents[1]
+    input_file = activity_dir / "data" / "insurance.csv.gz"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(input_file)
+
+    original_qis = ["age", "sex", "bmi", "children", "region"]
+    original_sizes = df.groupby(original_qis, observed=True).transform("size")
+    original_k = int(original_sizes.min())
+    original_unique_records = int((original_sizes == 1).sum())
+
+    df["age_group"] = pd.cut(
+        df["age"],
+        bins=[17, 29, 39, 49, 64],
+        labels=["18-29", "30-39", "40-49", "50-64"],
+    ).astype(str)
+    df["bmi_group"] = pd.cut(
+        df["bmi"],
+        bins=[-float("inf"), 18.5, 25.0, 30.0, float("inf")],
+        right=False,
+        labels=["bajo peso", "normal", "sobrepeso", "obesidad"],
+    ).astype(str)
+    df["children_group"] = pd.cut(
+        df["children"],
+        bins=[-1, 0, 2, float("inf")],
+        labels=["0", "1-2", "3+"],
+    ).astype(str)
+
+    scheme_defs = {
+        "with_children": ["age_group", "sex", "bmi_group", "children_group", "region"],
+        "without_children": ["age_group", "sex", "bmi_group", "region"],
+    }
+
+    schemes_report = {}
+    scheme_outputs = {}
+    for name, qis in scheme_defs.items():
+        metrics, published_df = _evaluate_scheme(df, qis, k=5)
+        schemes_report[name] = metrics
+        scheme_outputs[name] = published_df
+
+    selected_scheme = min(
+        schemes_report,
+        key=lambda name: schemes_report[name]["suppressed_records"],
+    )
+    selected_qis = scheme_defs[selected_scheme]
+    selected_df = scheme_outputs[selected_scheme][selected_qis + ["smoker", "charges"]]
+    selected_df.to_csv(submission_dir / "insurance_published.csv", index=False)
+
+    report = {
+        "original_k": original_k,
+        "original_unique_records": original_unique_records,
+        "schemes": schemes_report,
+        "selected_scheme": selected_scheme,
+        "mean_charges_original": float(df["charges"].mean()),
+        "mean_charges_published": float(selected_df["charges"].mean()),
+        "smoker_rate_original": float((df["smoker"] == "yes").mean()),
+        "smoker_rate_published": float((selected_df["smoker"] == "yes").mean()),
+    }
+
+    (submission_dir / "privacy_report.json").write_text(
+        json.dumps(report, indent=2),
+        encoding="utf-8",
+    )
+
+    return report

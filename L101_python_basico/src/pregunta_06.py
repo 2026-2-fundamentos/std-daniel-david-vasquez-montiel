@@ -1,3 +1,8 @@
+from collections import defaultdict
+
+from ._data import read_rows
+
+
 def pregunta_06():
     """
     La quinta columna (`metrics`) contiene pares `clave:valor` separados por
@@ -13,4 +18,12 @@ def pregunta_06():
         [("aaa", 1, 9), ("bbb", 1, 9), ...]
     """
 
-    raise NotImplementedError
+    values = defaultdict(list)
+    for row in read_rows():
+        for key, value in row["metrics"]:
+            values[key].append(value)
+
+    return sorted(
+        (key, min(key_values), max(key_values))
+        for key, key_values in values.items()
+    )

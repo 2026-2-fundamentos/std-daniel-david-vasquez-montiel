@@ -1,3 +1,8 @@
+from collections import defaultdict
+
+from ._data import read_rows
+
+
 def pregunta_07():
     """
     Para cada valor distinto de la segunda columna (`value`), construya la
@@ -11,4 +16,8 @@ def pregunta_07():
         [(0, ["C"]), (1, ["E", "B", "E"]), (2, ["A", "E"]), ...]
     """
 
-    raise NotImplementedError
+    letters_by_value = defaultdict(list)
+    for row in read_rows():
+        letters_by_value[row["value"]].append(row["letter"])
+
+    return sorted(letters_by_value.items())

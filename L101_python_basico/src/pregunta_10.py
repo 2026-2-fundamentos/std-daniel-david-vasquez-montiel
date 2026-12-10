@@ -1,3 +1,6 @@
+from ._data import read_rows
+
+
 def pregunta_10():
     """
     Para cada registro del archivo, en el mismo orden en que aparecen,
@@ -11,4 +14,7 @@ def pregunta_10():
         [("E", 3, 5), ("A", 3, 4), ("B", 4, 4), ...]
     """
 
-    raise NotImplementedError
+    return [
+        (row["letter"], len(row["codes"]), len(row["metrics"]))
+        for row in read_rows()
+    ]

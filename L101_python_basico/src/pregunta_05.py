@@ -1,3 +1,8 @@
+from collections import defaultdict
+
+from ._data import read_rows
+
+
 def pregunta_05():
     """
     Para cada letra de la primera columna (`letter`), encuentre el valor
@@ -9,4 +14,11 @@ def pregunta_05():
         [("A", 9, 2), ("B", 9, 1), ...]
     """
 
-    raise NotImplementedError
+    values = defaultdict(list)
+    for row in read_rows():
+        values[row["letter"]].append(row["value"])
+
+    return sorted(
+        (letter, max(letter_values), min(letter_values))
+        for letter, letter_values in values.items()
+    )

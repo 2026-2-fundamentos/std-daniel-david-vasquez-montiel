@@ -1,3 +1,8 @@
+from collections import Counter
+
+from ._data import read_rows
+
+
 def pregunta_09():
     """
     Cuente cuántas veces aparece cada clave en la quinta columna (`metrics`)
@@ -9,4 +14,7 @@ def pregunta_09():
         {"aaa": 13, "bbb": 16, "ccc": 23, ...}
     """
 
-    raise NotImplementedError
+    counts = Counter(
+        key for row in read_rows() for key, _ in row["metrics"]
+    )
+    return dict(sorted(counts.items()))

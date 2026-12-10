@@ -1,3 +1,6 @@
+from ._data import read_table
+
+
 def pregunta_11():
     """
     En `data/tbl1.tsv`, cada valor de la columna `c0` aparece en varias
@@ -15,4 +18,9 @@ def pregunta_11():
         ...
     """
 
-    raise NotImplementedError
+    table = read_table("tbl1.tsv")
+    return (
+        table.groupby("c0")["c4"]
+        .apply(lambda letters: ",".join(sorted(letters)))
+        .reset_index()
+    )

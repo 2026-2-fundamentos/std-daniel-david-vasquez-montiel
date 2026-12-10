@@ -1,4 +1,37 @@
+from pathlib import Path
+
 import pandas as pd
+
+
+DISCOUNT_BANDS = ["0%", "1%-5%", "6%-10%", "más de 10%"]
+
+
+def _assign_discount_band(discount: pd.Series) -> pd.Series:
+    return pd.cut(
+        discount,
+        bins=[-float("inf"), 0.0, 0.05, 0.10, float("inf")],
+        labels=DISCOUNT_BANDS,
+    )
+
+
+def _compute_metrics(df: pd.DataFrame) -> pd.Series:
+    sales = float(df["Sales"].sum())
+    profit = float(df["Profit"].sum())
+    is_loss = df["Profit"] < 0
+    loss_lines = int(is_loss.sum())
+    lines = int(len(df))
+    lost_profit = float(-df.loc[is_loss, "Profit"].sum())
+    return pd.Series(
+        {
+            "lines": lines,
+            "sales": sales,
+            "profit": profit,
+            "profit_margin": profit / sales if sales else 0.0,
+            "loss_lines": loss_lines,
+            "loss_line_rate": loss_lines / lines if lines else 0.0,
+            "lost_profit": lost_profit,
+        }
+    )
 
 
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -50,4 +83,73 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    activity_dir = Path(__file__).resolve().parents[1]
+    input_file = activity_dir / "data" / "superstore_orders.csv.gz"
+    submission_dir = activity_dir / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(input_file, sep=";", decimal=",", encoding="utf-8-sig")
+    df["discount_band"] = _assign_discount_band(df["Discount"])
+
+    overall = _compute_metrics(df)
+    profitability_summary = pd.DataFrame(
+        [
+            {
+                "lines": int(overall["lines"]),
+                "orders": int(df["Order ID"].nunique()),
+                "sales": overall["sales"],
+                "profit": overall["profit"],
+                "profit_margin": overall["profit_margin"],
+                "loss_lines": int(overall["loss_lines"]),
+                "loss_line_rate": overall["loss_line_rate"],
+                "lost_profit": overall["lost_profit"],
+            }
+        ]
+    )
+
+    discount_summary = (
+        df.groupby("discount_band", observed=False)
+        .apply(_compute_metrics, include_groups=False)
+        .reset_index()
+    )
+    discount_summary["lines"] = discount_summary["lines"].astype(int)
+    discount_summary = discount_summary[
+        [
+            "discount_band",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "loss_line_rate",
+            "lost_profit",
+        ]
+    ]
+
+    priority_segments = (
+        df.groupby(["Customer Segment", "Product Category"], observed=True)
+        .apply(_compute_metrics, include_groups=False)
+        .reset_index()
+    )
+    priority_segments["lines"] = priority_segments["lines"].astype(int)
+    priority_segments = (
+        priority_segments.loc[priority_segments["lines"] >= 100]
+        .sort_values("lost_profit", ascending=False)
+        .head(5)
+        .reset_index(drop=True)[
+            [
+                "Customer Segment",
+                "Product Category",
+                "lines",
+                "sales",
+                "profit",
+                "profit_margin",
+                "lost_profit",
+            ]
+        ]
+    )
+
+    profitability_summary.to_csv(submission_dir / "profitability_summary.csv", index=False)
+    discount_summary.to_csv(submission_dir / "discount_summary.csv", index=False)
+    priority_segments.to_csv(submission_dir / "priority_segments.csv", index=False)
+
+    return profitability_summary, discount_summary, priority_segments

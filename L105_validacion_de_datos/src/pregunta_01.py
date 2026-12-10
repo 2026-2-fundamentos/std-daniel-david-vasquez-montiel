@@ -1,3 +1,44 @@
+import json
+import re
+from pathlib import Path
+
+import pandas as pd
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+REQUIRED_COLUMNS = [
+    "supplier_id",
+    "supplier",
+    "country",
+    "city",
+    "purchase_date",
+    "amount",
+    "discount",
+    "weight",
+    "units",
+    "unit_price",
+    "contact_email",
+]
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _normalize_column(name):
+    """Normaliza el nombre de una columna del archivo."""
+
+    name = name.replace("\ufeff", "").strip().lower()
+    return "_".join(name.split())
+
+
+def _is_positive_integer(value):
+    """Indique si un valor de texto representa un entero positivo."""
+
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+
+    return number.is_integer() and number > 0
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +89,54 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    path = ACTIVITY_DIR / "data" / "ventas.csv.gz"
+    table = pd.read_csv(
+        path, dtype=str, keep_default_na=False, compression="gzip"
+    )
+    table.columns = [_normalize_column(column) for column in table.columns]
+
+    columns = table.columns.tolist()
+    missing_values = ("", "N/A")
+
+    supplier_counts = table.get("supplier_id", pd.Series(dtype=str)).value_counts()
+    duplicate_supplier_rows = (
+        table["supplier_id"].map(supplier_counts) > 1
+    ).sum()
+
+    report = {
+        "row_count": int(len(table)),
+        "column_count": int(len(columns)),
+        "missing_required_columns": sorted(
+            column for column in REQUIRED_COLUMNS if column not in columns
+        ),
+        "unexpected_columns": sorted(
+            column for column in columns if column not in REQUIRED_COLUMNS
+        ),
+        "duplicate_row_count": int(table.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(duplicate_supplier_rows),
+        "missing_value_count_by_column": {
+            column: int(table[column].isin(missing_values).sum())
+            for column in columns
+        },
+        "invalid_email_count": int(
+            (~table["contact_email"].apply(
+                lambda value: bool(EMAIL_PATTERN.fullmatch(value))
+            )).sum()
+        ),
+        "invalid_unit_count": int(
+            table["units"].apply(
+                lambda value: value not in missing_values
+                and not _is_positive_integer(value)
+            ).sum()
+        ),
+        "country_values": sorted(table["country"].unique().tolist()),
+    }
+
+    submission_dir = ACTIVITY_DIR / "submission"
+    submission_dir.mkdir(parents=True, exist_ok=True)
+    (submission_dir / "data_quality_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    return report
